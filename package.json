@@ -1,0 +1,33 @@
+{
+  "name": "washnah-backend",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": "^22.12.0 || >=24.0.0"
+  },
+  "scripts": {
+    "dev": "next dev --port 3001",
+    "build": "next build",
+    "start": "node --env-file-if-exists=.env node_modules/next/dist/bin/next start",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:seed": "node --env-file-if-exists=.env prisma/seed.js",
+    "prebuild": "prisma generate",
+    "db:deploy": "prisma migrate deploy",
+    "db:admin": "node --env-file-if-exists=.env prisma/create-admin.cjs"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "prisma": "7.10.1",
+    "bcryptjs": "^3.0.3"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
+  }
+}

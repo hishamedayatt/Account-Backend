@@ -1,0 +1,73 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  department   String
+  role         String   @default("viewer")
+  module       String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model AccountsDocument {
+  id         String   @id @default(cuid())
+  collection String
+  docId      String
+  data       Json
+  updatedAt  DateTime @updatedAt
+
+  @@unique([collection, docId])
+  @@index([collection])
+}
+
+model ProcurementProject {
+  id             String   @id
+  name           String
+  code           String?
+  pmEmail        String?
+  lastReportSent String?
+  data           Json
+  updatedAt      DateTime @updatedAt
+}
+
+model PurchaseOrder {
+  id           String   @id
+  projectId    String
+  poNumber     String
+  supplierName String?
+  manualStatus String?
+  data         Json
+  updatedAt    DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([poNumber])
+}
+
+model Shipment {
+  id         String   @id
+  projectId  String
+  poId       String?
+  poNumber   String?
+  shipmentNo String?
+  siteStatus String?
+  data       Json
+  updatedAt  DateTime @updatedAt
+
+  @@index([projectId])
+}
+
+model PortalSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
