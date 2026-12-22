@@ -7,16 +7,17 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String
-  passwordHash String
-  department   String
-  role         String   @default("viewer")
-  module       String?
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  email                 String   @unique
+  name                  String
+  passwordHash          String
+  department            String
+  role                  String   @default("viewer")
+  module                String?
+  procurementProjectIds String[] @default([])
+  active                Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 }
 
 model AccountsDocument {
@@ -70,4 +71,27 @@ model PortalSetting {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+}
+
+model LoginAttempt {
+  key         String    @id
+  failures    Int       @default(0)
+  firstFailAt DateTime  @default(now())
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+}
+
+model AccountsAuditLog {
+  id           String   @id @default(cuid())
+  collection   String
+  docId        String
+  action       String
+  userId       String
+  userEmail    String
+  previousData Json?
+  nextData     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([collection, docId, createdAt])
+  @@index([createdAt])
 }

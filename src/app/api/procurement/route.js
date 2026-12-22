@@ -1,12 +1,20 @@
 import { dashboardReadAccess, dashboardWriteAccess } from '@/lib/auth/modulePermissions';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
+import { procurementRevision, procurementSnapshotBody, validationError } from '@/lib/requestValidation';
 
 export const dynamic = 'force-dynamic';
 
 const DEFAULT_RATES = { SAR: 1, USD: 3.75, EUR: 4.35, AED: 1.0211 };
 
-async function readSnapshot(tx) {
+function getAllowedProjectSet(user) {
+  if (!user || user.role === 'superuser' || !Array.isArray(user.procurementProjectIds) || user.procurementProjectIds.length === 0) {
+    return null;
+  }
+  return new Set(user.procurementProjectIds.map(String));
+}
+
+async function readSnapshot(tx, allowedProjects = null) {
   const [projectRows, orderRows, shipmentRows, ratesSetting, revision] = await Promise.all([
     tx.procurementProject.findMany({ orderBy: { id: 'asc' } }),
     tx.purchaseOrder.findMany({ orderBy: { poNumber: 'asc' } }),
@@ -15,12 +23,15 @@ async function readSnapshot(tx) {
     tx.portalSetting.findUnique({ where: { key: 'procurement.revision' } }),
   ]);
 
-  const empty = projectRows.length === 0 && orderRows.length === 0 && shipmentRows.length === 0;
+  const visibleProjects = allowedProjects ? projectRows.filter((row) => allowedProjects.has(String(row.id))) : projectRows;
+  const visibleOrders = allowedProjects ? orderRows.filter((row) => allowedProjects.has(String(row.projectId))) : orderRows;
+  const visibleShipments = allowedProjects ? shipmentRows.filter((row) => allowedProjects.has(String(row.projectId))) : shipmentRows;
+  const empty = visibleProjects.length === 0 && visibleOrders.length === 0 && visibleShipments.length === 0;
 
   return {
     empty,
     revision: revision?.value ?? 0,
-    projects: projectRows.map((row) => ({
+    projects: visibleProjects.map((row) => ({
       ...(typeof row.data === 'object' && row.data ? row.data : {}),
       id: row.id,
       name: row.name,
@@ -28,7 +39,7 @@ async function readSnapshot(tx) {
       pmEmail: row.pmEmail || '',
       lastReportSent: row.lastReportSent || '',
     })),
-    orders: orderRows.map((row) => ({
+    orders: visibleOrders.map((row) => ({
       ...(typeof row.data === 'object' && row.data ? row.data : {}),
       id: row.id,
       projectId: row.projectId,
@@ -36,7 +47,7 @@ async function readSnapshot(tx) {
       supplierName: row.supplierName || '',
       manualStatus: row.manualStatus || '',
     })),
-    shipments: shipmentRows.map((row) => ({
+    shipments: visibleShipments.map((row) => ({
       ...(typeof row.data === 'object' && row.data ? row.data : {}),
       id: row.id,
       projectId: row.projectId,
@@ -57,7 +68,8 @@ export async function GET() {
   }
 
   try {
-    const snapshot = await prisma.$transaction(readSnapshot, { isolationLevel: 'RepeatableRead' });
+    const allowedProjects = getAllowedProjectSet(access.user);
+    const snapshot = await prisma.$transaction((tx) => readSnapshot(tx, allowedProjects), { isolationLevel: 'RepeatableRead' });
     return NextResponse.json(snapshot);
   } catch (error) {
     return NextResponse.json(
@@ -72,12 +84,38 @@ export async function PUT(request) {
   if (!access.allowed) return NextResponse.json({ error: 'Write access required' }, { status: access.status });
   if (!process.env.DATABASE_URL) return NextResponse.json({ error: 'DATABASE_URL not configured' }, { status: 503 });
 
-  const body = await request.json().catch(() => null);
-  if (!body || ![body.projects, body.orders, body.shipments].every(Array.isArray)) {
-    return NextResponse.json({ error: 'A complete procurement snapshot is required' }, { status: 400 });
-  }
-  if (!Number.isSafeInteger(body.revision) || body.revision < 0) {
+  const payload = await request.json().catch(() => null);
+  const snapshot = procurementSnapshotBody.safeParse(payload);
+  if (!snapshot.success) return NextResponse.json({ error: validationError(snapshot) }, { status: 400 });
+  const revision = procurementRevision.safeParse(payload.revision);
+  if (!revision.success) {
     return NextResponse.json({ error: 'Reload procurement before saving.' }, { status: 428 });
+  }
+  const body = snapshot.data;
+  const projectIds = new Set(body.projects.map((p) => String(p.id)));
+  const orderIds = new Set(body.orders.map((o) => String(o.id)));
+  for (const order of body.orders) {
+    if (!order.projectId || !projectIds.has(String(order.projectId))) {
+      return NextResponse.json({ error: `Order ${order.poNumber || order.id} references an unknown project.` }, { status: 400 });
+    }
+  }
+  for (const shipment of body.shipments) {
+    if (!shipment.projectId || !projectIds.has(String(shipment.projectId))) {
+      return NextResponse.json({ error: `Shipment ${shipment.shipmentNo || shipment.id} references an unknown project.` }, { status: 400 });
+    }
+    if (shipment.poId && !orderIds.has(String(shipment.poId))) {
+      return NextResponse.json({ error: `Shipment ${shipment.shipmentNo || shipment.id} references an unknown purchase order.` }, { status: 400 });
+    }
+  }
+  const allowedProjects = getAllowedProjectSet(access.user);
+  if (allowedProjects) {
+    const allAllowed =
+      body.projects.every((p) => allowedProjects.has(String(p.id))) &&
+      body.orders.every((o) => allowedProjects.has(String(o.projectId))) &&
+      body.shipments.every((s) => allowedProjects.has(String(s.projectId)));
+    if (!allAllowed) {
+      return NextResponse.json({ error: 'You only have access to your assigned procurement projects.' }, { status: 403 });
+    }
   }
   try {
     const rates = body.rates || DEFAULT_RATES;
@@ -86,13 +124,20 @@ export async function PUT(request) {
       // The unique key also serializes the first write on existing databases.
       await tx.portalSetting.createMany({ data: [{ key: revisionKey, value: 0 }], skipDuplicates: true });
       const result = await tx.portalSetting.updateMany({
-        where: { key: revisionKey, value: { equals: body.revision } },
-        data: { value: body.revision + 1 },
+        where: { key: revisionKey, value: { equals: revision.data } },
+        data: { value: revision.data + 1 },
       });
       if (!result.count) return false;
-      await tx.shipment.deleteMany({});
-      await tx.purchaseOrder.deleteMany({});
-      await tx.procurementProject.deleteMany({});
+      if (allowedProjects) {
+        const allowedIds = [...allowedProjects];
+        await tx.shipment.deleteMany({ where: { projectId: { in: allowedIds } } });
+        await tx.purchaseOrder.deleteMany({ where: { projectId: { in: allowedIds } } });
+        await tx.procurementProject.deleteMany({ where: { id: { in: allowedIds } } });
+      } else {
+        await tx.shipment.deleteMany({});
+        await tx.purchaseOrder.deleteMany({});
+        await tx.procurementProject.deleteMany({});
+      }
       if (body.projects.length) await tx.procurementProject.createMany({
         data: body.projects.map((p) => ({
           id: String(p.id), name: String(p.name || ''), code: p.code || null,
@@ -115,7 +160,7 @@ export async function PUT(request) {
         where: { key: 'procurement.rates' }, update: { value: rates },
         create: { key: 'procurement.rates', value: rates },
       });
-      return readSnapshot(tx);
+      return readSnapshot(tx, allowedProjects);
     });
     if (!saved) return NextResponse.json({ error: 'Procurement has changed.' }, { status: 409 });
     return NextResponse.json({ ok: true, revision: saved.revision, snapshot: saved });

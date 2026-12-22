@@ -1,31 +1,17 @@
+import { validateFinanceRecord } from '@/lib/financeRules';
+import { documentData, documentId, financeCollections } from '@/lib/requestValidation';
+
 export const MAX_FINANCE_IMPORT_BYTES = 10 * 1024 * 1024;
 
-const collections = new Set(['accounts', 'liabilities', 'guarantees', 'invoices', 'projects', 'tenders', 'regsnap', 'alertlog', 'meta']);
+const collections = new Set(financeCollections);
 const artifactNames = new Map([
   ['bankAccounts', 'accounts'], ['registerSnapshot', 'regsnap'], ['settings', 'meta'], ['alertLog', 'alertlog'],
 ]);
 const envelopeFields = new Set(['exportedAt', 'source', 'artifactSlug', 'dataMode', 'manifest']);
-const unsafeKeys = new Set(['__proto__', 'prototype', 'constructor']);
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-function validId(id) {
-  return typeof id === 'string' && id.trim() !== '' && !unsafeKeys.has(id) && !id.includes('\0');
-}
-
 function validateFields(record, location) {
-  const pending = [record];
-  while (pending.length) {
-    const value = pending.pop();
-    if (value !== null && typeof value === 'object') {
-      for (const [key, child] of Object.entries(value)) {
-        if (unsafeKeys.has(key) || key.includes('\0')) throw new Error(`Unsupported field in ${location}.`);
-        pending.push(child);
-      }
-    } else if ((typeof value === 'string' && value.includes('\0')) ||
-               (typeof value === 'number' && !Number.isFinite(value))) {
-      throw new Error(`Unsupported value in ${location}.`);
-    }
-  }
+  if (!documentData.safeParse(record).success) throw new Error(`Unsupported field or value in ${location}.`);
 }
 
 export function parseFinanceImport(text) {
@@ -48,12 +34,13 @@ export function parseFinanceImport(text) {
     if (!Array.isArray(records) && !isObject(records)) throw new Error(`Invalid collection: ${collection}.`);
     const ids = new Set();
     function append(id, data) {
-      if (!validId(id)) throw new Error(`A record in ${collection} needs a valid string ID.`);
+      if (!documentId.safeParse(id).success) throw new Error(`A record in ${collection} needs a valid string ID.`);
       if (!isObject(data)) throw new Error(`Expected an object for ${collection}/${id}.`);
       if (ids.has(id)) throw new Error(`Repeated ID in the file: ${collection}/${id}.`);
       validateFields(data, `${collection}/${id}`);
+      const normalized = validateFinanceRecord(collection, id, data);
       ids.add(id);
-      rows.push({ collection, docId: id, data });
+      rows.push({ collection, docId: id, data: normalized });
     }
     if (Array.isArray(records)) {
       for (const record of records) {

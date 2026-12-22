@@ -6,5 +6,5 @@ if (existsSync('.env')) process.loadEnvFile('.env');
 export default defineConfig({
   schema: 'prisma/schema.prisma',
   migrations: { path: 'prisma/migrations' },
-  datasource: { url: process.env.DATABASE_URL },
+  datasource: { url: process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL },
 });

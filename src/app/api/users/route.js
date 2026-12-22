@@ -1,8 +1,8 @@
 import { dashboardWriteAccess } from '@/lib/auth/modulePermissions';
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
-import { VALID_ROLES, normalizeRole } from '@/lib/auth/rbac';
 import { prisma } from '@/lib/db/prisma';
+import { createUserBody, validationError } from '@/lib/requestValidation';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +13,7 @@ const userSelect = {
   department: true,
   role: true,
   module: true,
+  procurementProjectIds: true,
   active: true,
   createdAt: true,
   updatedAt: true,
@@ -30,8 +31,8 @@ export async function GET() {
       orderBy: { createdAt: 'desc' },
     });
     return NextResponse.json({ users });
-  } catch (error) {
-    return NextResponse.json({ error: error?.message || 'Failed to load users' }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to load users' }, { status: 500 });
   }
 }
 
@@ -42,24 +43,13 @@ export async function POST(request) {
     return NextResponse.json({ error: 'DATABASE_URL is not configured.' }, { status: 503 });
   }
   try {
-    const body = await request.json().catch(() => ({}));
-    const email = String(body.email || '').trim().toLowerCase();
-    const name = String(body.name || '').trim();
-    const password = String(body.password || '');
-    const department = String(body.department || '').trim();
-    const role = VALID_ROLES.has(String(body.role || '').toLowerCase())
-      ? normalizeRole(body.role)
-      : 'viewer';
+    const body = createUserBody.safeParse(await request.json().catch(() => null));
+    if (!body.success) return NextResponse.json({ error: validationError(body) }, { status: 400 });
 
-    if (!email || !name || !password || !department) {
-      return NextResponse.json(
-        { error: 'email, name, password, and department are required.' },
-        { status: 400 },
-      );
-    }
-
+    const { email, name, password, department, role, active, procurementProjectIds } = body.data;
     const passwordHash = await bcrypt.hash(password, 10);
     const moduleVal = role === 'procurement' || role === 'finance' ? role : role === 'superuser' ? 'admin' : null;
+    const allowedProjects = role === 'superuser' ? [] : [...new Set(procurementProjectIds || [])];
     const user = await prisma.user.create({
       data: {
         email,
@@ -68,7 +58,8 @@ export async function POST(request) {
         department,
         role,
         module: moduleVal,
-        active: body.active !== false,
+        procurementProjectIds: allowedProjects,
+        active,
       },
       select: userSelect,
     });
@@ -78,6 +69,6 @@ export async function POST(request) {
     if (error?.code === 'P2002') {
       return NextResponse.json({ error: 'A user with this email already exists.' }, { status: 409 });
     }
-    return NextResponse.json({ error: error?.message || 'Failed to create user' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to create user' }, { status: 500 });
   }
 }

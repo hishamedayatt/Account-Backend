@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { dashboardWriteAccess } from '@/lib/auth/modulePermissions';
 import { prisma } from '@/lib/db/prisma';
 import { MAX_PROCUREMENT_IMPORT_BYTES, parseProcurementImport } from '@/features/procurement/procurementImport';
+import { procurementSnapshotBody, validationError } from '@/lib/requestValidation';
 
 export async function POST(request) {
   const access = await dashboardWriteAccess('users');
@@ -24,6 +25,8 @@ export async function POST(request) {
     }
     const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size));
     parsed = parseProcurementImport(text);
+    const rates = procurementSnapshotBody.shape.rates.safeParse(parsed.rates);
+    if (!rates.success) throw new Error(validationError(rates));
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Invalid Procurement backup.' }, { status: 400 });
   }
@@ -31,6 +34,14 @@ export async function POST(request) {
   try {
     const { projects, orders, shipments, rates } = parsed;
     const result = await prisma.$transaction(async (tx) => {
+      const revisionKey = 'procurement.revision';
+      await tx.portalSetting.createMany({ data: [{ key: revisionKey, value: 0 }], skipDuplicates: true });
+      // Lock the same row as PUT before changing any snapshot records.
+      const revision = await tx.portalSetting.update({
+        where: { key: revisionKey },
+        data: { updatedAt: new Date() },
+        select: { value: true },
+      });
       let addedProjects = 0;
       let addedOrders = 0;
       let addedShipments = 0;
@@ -89,12 +100,9 @@ export async function POST(request) {
         });
       }
 
-      const rev = await tx.portalSetting.findUnique({ where: { key: 'procurement.revision' } });
-      const nextRev = Number.isSafeInteger(rev?.value) ? rev.value + 1 : 1;
-      await tx.portalSetting.upsert({
-        where: { key: 'procurement.revision' },
-        update: { value: nextRev },
-        create: { key: 'procurement.revision', value: nextRev },
+      await tx.portalSetting.update({
+        where: { key: revisionKey },
+        data: { value: Number.isSafeInteger(revision?.value) ? revision.value + 1 : 1 },
       });
 
       const added = addedProjects + addedOrders + addedShipments;

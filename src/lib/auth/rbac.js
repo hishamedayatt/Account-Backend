@@ -1,7 +1,9 @@
 export const ROLES = {
   SUPERUSER: 'superuser',
   PROCUREMENT: 'procurement',
+  PROCUREMENT_READ: 'procurement_read',
   FINANCE: 'finance',
+  FINANCE_READ: 'finance_read',
   VIEWER: 'viewer',
 };
 
@@ -18,8 +20,10 @@ export function normalizeRole(role, legacyModule = null) {
 
 export function canAccessModule(role, moduleName) {
   const r = normalizeRole(role);
-  if (r === ROLES.SUPERUSER || r === ROLES.VIEWER) return true;
-  return r === moduleName;
+  if (moduleName === 'users') return canManageUsers(r);
+  if (moduleName === ROLES.FINANCE) return r !== ROLES.PROCUREMENT_READ;
+  if (moduleName === ROLES.PROCUREMENT) return r !== ROLES.FINANCE_READ;
+  return false;
 }
 
 export function canWriteModule(role, moduleName) {
@@ -34,8 +38,8 @@ export function canManageUsers(role) {
 
 export function homePathForRole(role) {
   const r = normalizeRole(role);
-  if (r === ROLES.PROCUREMENT) return '/procurement';
-  if (r === ROLES.FINANCE) return '/accounts';
+  if (r === ROLES.PROCUREMENT || r === ROLES.PROCUREMENT_READ) return '/procurement';
+  if (r === ROLES.FINANCE || r === ROLES.FINANCE_READ) return '/accounts';
   return '/';
 }
 
@@ -44,7 +48,9 @@ export function roleLabel(role, lang = 'ar') {
   const labels = {
     superuser: lang === 'ar' ? 'مدير النظام (صلاحية كاملة)' : 'Super User (Full Access)',
     procurement: lang === 'ar' ? 'قسم المشتريات (قراءة وتعديل)' : 'Procurement (Read & Write)',
+    procurement_read: lang === 'ar' ? 'قسم المشتريات (عرض فقط)' : 'Procurement (Read Only)',
     finance: lang === 'ar' ? 'قسم المالية (قراءة وتعديل)' : 'Finance (Read & Write)',
+    finance_read: lang === 'ar' ? 'قسم المالية (عرض فقط)' : 'Finance (Read Only)',
     viewer: lang === 'ar' ? 'موظف (عرض فقط)' : 'Viewer (Read Only)',
   };
   return labels[r] || labels.viewer;

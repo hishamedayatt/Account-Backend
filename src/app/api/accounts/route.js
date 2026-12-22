@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
 import { dashboardReadAccess, dashboardWriteAccess } from '@/lib/auth/modulePermissions';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
+import { financeChangeBody, validationError } from '@/lib/requestValidation';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request) {
   const access = await dashboardReadAccess('finance');
   if (!access.allowed) return NextResponse.json({ error: 'Dashboard access unavailable' }, { status: access.status });
   if (!process.env.DATABASE_URL) {
@@ -19,9 +21,18 @@ export async function GET() {
       collections[row.collection][row.docId] = row.data;
     }
 
-    return NextResponse.json({
+    const body = JSON.stringify({
       empty: rows.length === 0,
       collections,
+    });
+    const etag = '"' + createHash('sha256').update(body).digest('base64url') + '"';
+    const headers = { etag, 'cache-control': 'private, no-store' };
+    const previous = request.headers.get('if-none-match');
+    if (previous?.split(',').some(tag => tag.trim() === '*' || tag.trim().replace(/^W\//, '') === etag)) {
+      return new Response(null, { status: 304, headers });
+    }
+    return new Response(body, {
+      headers: { ...headers, 'content-type': 'application/json; charset=utf-8' },
     });
   } catch (error) {
     return NextResponse.json(
@@ -37,19 +48,34 @@ export async function POST(request) {
   if (!process.env.DATABASE_URL) return NextResponse.json({ error: 'DATABASE_URL not configured' }, { status: 503 });
 
   try {
-    const body = await request.json().catch(() => ({}));
-    const { collection, docId, data } = body;
-    if (!collection || !docId) return NextResponse.json({ error: 'collection and docId are required' }, { status: 400 });
-    if (body.action === 'set') {
-      await prisma.accountsDocument.upsert({
+    const body = financeChangeBody.safeParse(await request.json().catch(() => null));
+    if (!body.success) return NextResponse.json({ error: validationError(body) }, { status: 400 });
+    const { action, collection, docId, data } = body.data;
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.accountsDocument.findUnique({
         where: { collection_docId: { collection, docId } },
-        update: { data: data ?? {} }, create: { collection, docId, data: data ?? {} },
+        select: { data: true },
       });
-    } else if (body.action === 'delete') {
-      await prisma.accountsDocument.deleteMany({ where: { collection, docId } });
-    } else {
-      return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
-    }
+      if (action === 'set') {
+        await tx.accountsDocument.upsert({
+          where: { collection_docId: { collection, docId } },
+          update: { data }, create: { collection, docId, data },
+        });
+      } else {
+        await tx.accountsDocument.deleteMany({ where: { collection, docId } });
+      }
+      await tx.accountsAuditLog.create({
+        data: {
+          collection,
+          docId,
+          action,
+          userId: access.user.uid,
+          userEmail: access.user.login,
+          ...(existing ? { previousData: existing.data } : {}),
+          ...(action === 'set' ? { nextData: data } : {}),
+        },
+      });
+    });
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: 'Failed to save accounts data' }, { status: 500 });
