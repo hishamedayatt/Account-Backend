@@ -95,3 +95,20 @@ model AccountsAuditLog {
   @@index([collection, docId, createdAt])
   @@index([createdAt])
 }
+
+model ProcurementAuditLog {
+  id           String   @id @default(cuid())
+  entityType   String
+  entityId     String
+  projectId    String?
+  action       String
+  userId       String
+  userEmail    String
+  previousData Json?
+  nextData     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([createdAt])
+}

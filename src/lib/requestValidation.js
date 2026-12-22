@@ -61,6 +61,7 @@ export const updateUserBody = userFields.partial()
 const financeDocument = z.object({
   collection: z.enum(financeCollections),
   docId: documentId,
+  expectedUpdatedAt: z.iso.datetime().nullish(),
 });
 
 export const financeChangeBody = z.discriminatedUnion('action', [

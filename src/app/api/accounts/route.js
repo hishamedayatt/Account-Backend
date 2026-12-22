@@ -16,14 +16,18 @@ export async function GET(request) {
   try {
     const rows = await prisma.accountsDocument.findMany();
     const collections = Object.create(null);
+    const versions = Object.create(null);
     for (const row of rows) {
       if (!collections[row.collection]) collections[row.collection] = Object.create(null);
+      if (!versions[row.collection]) versions[row.collection] = Object.create(null);
       collections[row.collection][row.docId] = row.data;
+      versions[row.collection][row.docId] = row.updatedAt.toISOString();
     }
 
     const body = JSON.stringify({
       empty: rows.length === 0,
       collections,
+      versions,
     });
     const etag = '"' + createHash('sha256').update(body).digest('base64url') + '"';
     const headers = { etag, 'cache-control': 'private, no-store' };
@@ -50,17 +54,26 @@ export async function POST(request) {
   try {
     const body = financeChangeBody.safeParse(await request.json().catch(() => null));
     if (!body.success) return NextResponse.json({ error: validationError(body) }, { status: 400 });
-    const { action, collection, docId, data } = body.data;
-    await prisma.$transaction(async (tx) => {
+    const { action, collection, docId, data, expectedUpdatedAt } = body.data;
+    const outcome = await prisma.$transaction(async (tx) => {
       const existing = await tx.accountsDocument.findUnique({
         where: { collection_docId: { collection, docId } },
-        select: { data: true },
+        select: { data: true, updatedAt: true },
       });
+      if (expectedUpdatedAt !== undefined) {
+        const currentIso = existing ? existing.updatedAt.toISOString() : null;
+        if (currentIso !== (expectedUpdatedAt ?? null)) {
+          return { conflict: true };
+        }
+      }
+      let nextUpdatedAt = null;
       if (action === 'set') {
-        await tx.accountsDocument.upsert({
+        const saved = await tx.accountsDocument.upsert({
           where: { collection_docId: { collection, docId } },
           update: { data }, create: { collection, docId, data },
+          select: { updatedAt: true },
         });
+        nextUpdatedAt = saved.updatedAt.toISOString();
       } else {
         await tx.accountsDocument.deleteMany({ where: { collection, docId } });
       }
@@ -75,8 +88,15 @@ export async function POST(request) {
           ...(action === 'set' ? { nextData: data } : {}),
         },
       });
+      return { conflict: false, updatedAt: nextUpdatedAt };
     });
-    return NextResponse.json({ ok: true });
+    if (outcome.conflict) {
+      return NextResponse.json(
+        { error: 'Another editor changed this record. Reload to review the latest values.' },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ ok: true, updatedAt: outcome.updatedAt });
   } catch {
     return NextResponse.json({ error: 'Failed to save accounts data' }, { status: 500 });
   }

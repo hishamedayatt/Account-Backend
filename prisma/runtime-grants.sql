@@ -10,7 +10,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public."Shipment",
     public."PortalSetting",
     public."LoginAttempt",
-    public."AccountsAuditLog"
+    public."AccountsAuditLog",
+    public."ProcurementAuditLog"
 TO washnah_app;
 
 COMMIT;

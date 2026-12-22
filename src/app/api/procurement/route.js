@@ -14,6 +14,26 @@ function getAllowedProjectSet(user) {
   return new Set(user.procurementProjectIds.map(String));
 }
 
+function collectEntityAudits(entityType, prevRows, nextRows, user, getProjectId) {
+  const prevMap = new Map(prevRows.map((row) => [String(row.id), row]));
+  const nextMap = new Map(nextRows.map((row) => [String(row.id), row]));
+  const logs = [];
+  for (const [id, next] of nextMap) {
+    const prev = prevMap.get(id);
+    if (!prev) {
+      logs.push({ entityType, entityId: id, projectId: getProjectId(next), action: 'create', userId: user.uid, userEmail: user.login, nextData: next });
+    } else if (JSON.stringify(prev.data) !== JSON.stringify(next)) {
+      logs.push({ entityType, entityId: id, projectId: getProjectId(next), action: 'update', userId: user.uid, userEmail: user.login, previousData: prev.data, nextData: next });
+    }
+  }
+  for (const [id, prev] of prevMap) {
+    if (!nextMap.has(id)) {
+      logs.push({ entityType, entityId: id, projectId: getProjectId(prev), action: 'delete', userId: user.uid, userEmail: user.login, previousData: prev.data });
+    }
+  }
+  return logs;
+}
+
 async function readSnapshot(tx, allowedProjects = null) {
   const [projectRows, orderRows, shipmentRows, ratesSetting, revision] = await Promise.all([
     tx.procurementProject.findMany({ orderBy: { id: 'asc' } }),
@@ -128,8 +148,18 @@ export async function PUT(request) {
         data: { value: revision.data + 1 },
       });
       if (!result.count) return false;
-      if (allowedProjects) {
-        const allowedIds = [...allowedProjects];
+      const allowedIds = allowedProjects ? [...allowedProjects] : null;
+      const [prevProjects, prevOrders, prevShipments] = await Promise.all([
+        tx.procurementProject.findMany({ where: allowedIds ? { id: { in: allowedIds } } : undefined, select: { id: true, data: true } }),
+        tx.purchaseOrder.findMany({ where: allowedIds ? { projectId: { in: allowedIds } } : undefined, select: { id: true, projectId: true, data: true } }),
+        tx.shipment.findMany({ where: allowedIds ? { projectId: { in: allowedIds } } : undefined, select: { id: true, projectId: true, data: true } }),
+      ]);
+      const auditEntries = [
+        ...collectEntityAudits('project', prevProjects, body.projects, access.user, (row) => String(row.id)),
+        ...collectEntityAudits('order', prevOrders, body.orders, access.user, (row) => String(row.projectId || '') || null),
+        ...collectEntityAudits('shipment', prevShipments, body.shipments, access.user, (row) => String(row.projectId || '') || null),
+      ];
+      if (allowedIds) {
         await tx.shipment.deleteMany({ where: { projectId: { in: allowedIds } } });
         await tx.purchaseOrder.deleteMany({ where: { projectId: { in: allowedIds } } });
         await tx.procurementProject.deleteMany({ where: { id: { in: allowedIds } } });
@@ -137,6 +167,9 @@ export async function PUT(request) {
         await tx.shipment.deleteMany({});
         await tx.purchaseOrder.deleteMany({});
         await tx.procurementProject.deleteMany({});
+      }
+      if (auditEntries.length) {
+        await tx.procurementAuditLog.createMany({ data: auditEntries });
       }
       if (body.projects.length) await tx.procurementProject.createMany({
         data: body.projects.map((p) => ({
@@ -156,10 +189,12 @@ export async function PUT(request) {
           poNumber: s.poNumber || null, shipmentNo: s.shipmentNo || null, siteStatus: s.siteStatus || null, data: s,
         })),
       });
-      await tx.portalSetting.upsert({
-        where: { key: 'procurement.rates' }, update: { value: rates },
-        create: { key: 'procurement.rates', value: rates },
-      });
+      if (!allowedProjects) {
+        await tx.portalSetting.upsert({
+          where: { key: 'procurement.rates' }, update: { value: rates },
+          create: { key: 'procurement.rates', value: rates },
+        });
+      }
       return readSnapshot(tx, allowedProjects);
     });
     if (!saved) return NextResponse.json({ error: 'Procurement has changed.' }, { status: 409 });

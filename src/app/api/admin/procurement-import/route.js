@@ -46,6 +46,15 @@ export async function POST(request) {
       let addedOrders = 0;
       let addedShipments = 0;
 
+      const [existingProjects, existingOrders, existingShipments] = await Promise.all([
+        projects.length ? tx.procurementProject.findMany({ where: { id: { in: projects.map((p) => String(p.id)) } }, select: { id: true } }) : [],
+        orders.length ? tx.purchaseOrder.findMany({ where: { id: { in: orders.map((o) => String(o.id)) } }, select: { id: true } }) : [],
+        shipments.length ? tx.shipment.findMany({ where: { id: { in: shipments.map((s) => String(s.id)) } }, select: { id: true } }) : [],
+      ]);
+      const existingProjIds = new Set(existingProjects.map((r) => r.id));
+      const existingOrderIds = new Set(existingOrders.map((r) => r.id));
+      const existingShipIds = new Set(existingShipments.map((r) => r.id));
+
       if (projects.length) {
         const res = await tx.procurementProject.createMany({
           data: projects.map((p) => ({
@@ -90,6 +99,24 @@ export async function POST(request) {
           skipDuplicates: true,
         });
         addedShipments += res.count;
+      }
+
+      const auditEntries = [
+        ...projects.filter((p) => !existingProjIds.has(String(p.id))).map((p) => ({
+          entityType: 'project', entityId: String(p.id), projectId: String(p.id), action: 'import',
+          userId: access.user.uid, userEmail: access.user.login, nextData: p,
+        })),
+        ...orders.filter((o) => !existingOrderIds.has(String(o.id))).map((o) => ({
+          entityType: 'order', entityId: String(o.id), projectId: String(o.projectId || '') || null, action: 'import',
+          userId: access.user.uid, userEmail: access.user.login, nextData: o,
+        })),
+        ...shipments.filter((s) => !existingShipIds.has(String(s.id))).map((s) => ({
+          entityType: 'shipment', entityId: String(s.id), projectId: String(s.projectId || '') || null, action: 'import',
+          userId: access.user.uid, userEmail: access.user.login, nextData: s,
+        })),
+      ];
+      for (let i = 0; i < auditEntries.length; i += 500) {
+        await tx.procurementAuditLog.createMany({ data: auditEntries.slice(i, i + 500) });
       }
 
       if (rates) {
