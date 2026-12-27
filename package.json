@@ -7,13 +7,11 @@
   },
   "scripts": {
     "dev": "next dev --port 3001",
-    "build": "next build",
-    "postbuild": "node scripts/prepare-standalone.mjs",
-    "start": "node --env-file-if-exists=.env .next/standalone/server.js",
+    "build": "prisma generate && next build && node scripts/prepare-standalone.mjs",
+    "start": "node --env-file-if-exists=.env server.js",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "node --env-file-if-exists=.env prisma/seed.js",
-    "prebuild": "prisma generate",
     "db:deploy": "prisma migrate deploy",
     "db:admin": "node --env-file-if-exists=.env prisma/create-admin.cjs"
   },
