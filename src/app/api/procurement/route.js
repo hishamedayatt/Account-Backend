@@ -2,17 +2,11 @@ import { dashboardReadAccess, dashboardWriteAccess } from '@/lib/auth/modulePerm
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { procurementRevision, procurementSnapshotBody, validationError } from '@/lib/requestValidation';
+import { allowedProcurementProjects } from '@/lib/auth/procurementScope';
 
 export const dynamic = 'force-dynamic';
 
 const DEFAULT_RATES = { SAR: 1, USD: 3.75, EUR: 4.35, AED: 1.0211 };
-
-function getAllowedProjectSet(user) {
-  if (!user || user.role === 'superuser' || !Array.isArray(user.procurementProjectIds) || user.procurementProjectIds.length === 0) {
-    return null;
-  }
-  return new Set(user.procurementProjectIds.map(String));
-}
 
 function collectEntityAudits(entityType, prevRows, nextRows, user, getProjectId) {
   const prevMap = new Map(prevRows.map((row) => [String(row.id), row]));
@@ -88,7 +82,7 @@ export async function GET() {
   }
 
   try {
-    const allowedProjects = getAllowedProjectSet(access.user);
+    const allowedProjects = allowedProcurementProjects(access.user);
     const snapshot = await prisma.$transaction((tx) => readSnapshot(tx, allowedProjects), { isolationLevel: 'RepeatableRead' });
     return NextResponse.json(snapshot);
   } catch (error) {
@@ -127,7 +121,7 @@ export async function PUT(request) {
       return NextResponse.json({ error: `Shipment ${shipment.shipmentNo || shipment.id} references an unknown purchase order.` }, { status: 400 });
     }
   }
-  const allowedProjects = getAllowedProjectSet(access.user);
+  const allowedProjects = allowedProcurementProjects(access.user);
   if (allowedProjects) {
     const allAllowed =
       body.projects.every((p) => allowedProjects.has(String(p.id))) &&

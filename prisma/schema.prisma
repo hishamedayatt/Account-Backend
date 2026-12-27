@@ -15,6 +15,8 @@ model User {
   role                  String   @default("viewer")
   module                String?
   procurementProjectIds String[] @default([])
+  procurementAccess     String   @default("all")
+  mustChangePassword    Boolean  @default(false)
   active                Boolean  @default(true)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt

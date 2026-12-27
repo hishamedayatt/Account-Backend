@@ -39,6 +39,7 @@ export const loginBody = z.object({
 });
 
 const role = z.string().trim().toLowerCase().pipe(z.enum([...VALID_ROLES]));
+const procurementAccess = z.enum(['all', 'selected', 'none']);
 const newPassword = z.string().min(1).refine(value => Buffer.byteLength(value) <= 72, 'Password must be at most 72 bytes.');
 const userFields = z.strictObject({
   name: requiredText,
@@ -47,6 +48,7 @@ const userFields = z.strictObject({
   active: z.boolean(),
   password: newPassword,
   procurementProjectIds: z.array(documentId).optional(),
+  procurementAccess: procurementAccess.optional(),
 });
 
 export const createUserBody = userFields.extend({

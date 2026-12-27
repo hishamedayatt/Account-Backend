@@ -15,6 +15,7 @@ const userSelect = {
   role: true,
   module: true,
   procurementProjectIds: true,
+  procurementAccess: true,
   active: true,
   createdAt: true,
   updatedAt: true,
@@ -28,7 +29,7 @@ export async function PATCH(request, { params }) {
   try {
     const body = updateUserBody.safeParse(await request.json().catch(() => null));
     if (!body.success) return NextResponse.json({ error: validationError(body) }, { status: 400 });
-    const { password, procurementProjectIds, ...data } = body.data;
+    const { password, procurementProjectIds, procurementAccess, ...data } = body.data;
     const where = { id: id.data };
     if (data.active !== undefined || data.role !== undefined) {
       const current = await prisma.user.findUnique({
@@ -49,10 +50,18 @@ export async function PATCH(request, { params }) {
     }
     if (data.role !== undefined) {
       data.module = data.role === 'procurement' || data.role === 'finance' ? data.role : data.role === 'superuser' ? 'admin' : null;
-      if (data.role === 'superuser') data.procurementProjectIds = [];
+      if (data.role === 'superuser') {
+        data.procurementProjectIds = [];
+        data.procurementAccess = 'all';
+      }
     }
     if (procurementProjectIds !== undefined && data.role !== 'superuser') {
       data.procurementProjectIds = [...new Set(procurementProjectIds)];
+    }
+    if (procurementAccess !== undefined && data.role !== 'superuser') {
+      data.procurementAccess = procurementAccess;
+    } else if (procurementProjectIds !== undefined && procurementAccess === undefined && data.role !== 'superuser') {
+      data.procurementAccess = data.procurementProjectIds.length ? 'selected' : 'all';
     }
     if (password !== undefined) data.passwordHash = await bcrypt.hash(password, 10);
 

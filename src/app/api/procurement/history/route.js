@@ -1,6 +1,7 @@
 import { dashboardReadAccess } from '@/lib/auth/modulePermissions';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
+import { allowedProcurementProjects } from '@/lib/auth/procurementScope';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,11 +18,9 @@ export async function GET(request) {
     const entityId = searchParams.get('entityId')?.trim() || undefined;
     const projectId = searchParams.get('projectId')?.trim() || undefined;
     const user = access.user;
-    const restricted = user && user.role !== 'superuser' && Array.isArray(user.procurementProjectIds) && user.procurementProjectIds.length > 0
-      ? user.procurementProjectIds.map(String)
-      : null;
+    const restricted = allowedProcurementProjects(user);
 
-    if (restricted && projectId && !restricted.includes(projectId)) {
+    if (restricted && projectId && !restricted.has(projectId)) {
       return NextResponse.json({ logs: [] });
     }
 
@@ -29,7 +28,7 @@ export async function GET(request) {
       where: {
         ...(entityType ? { entityType } : {}),
         ...(entityId ? { entityId } : {}),
-        ...(projectId ? { projectId } : restricted ? { projectId: { in: restricted } } : {}),
+        ...(projectId ? { projectId } : restricted ? { projectId: { in: [...restricted] } } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 100,

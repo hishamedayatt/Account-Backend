@@ -8,7 +8,7 @@ export async function currentSession(token) {
   try {
     const row = await prisma.user.findUnique({
       where: { id: session.uid },
-      select: { id: true, email: true, name: true, department: true, role: true, module: true, procurementProjectIds: true, active: true },
+      select: { id: true, email: true, name: true, department: true, role: true, module: true, procurementProjectIds: true, procurementAccess: true, active: true },
     });
     if (!row?.active) return { user: null, status: 401 };
     return {
@@ -19,6 +19,7 @@ export async function currentSession(token) {
         department: row.department,
         role: normalizeRole(row.role, row.module),
         procurementProjectIds: Array.isArray(row.procurementProjectIds) ? row.procurementProjectIds : [],
+        procurementAccess: row.procurementAccess || (row.procurementProjectIds?.length ? 'selected' : 'all'),
       },
       status: 200,
     };
