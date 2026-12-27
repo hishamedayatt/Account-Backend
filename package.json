@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev --port 3001",
-    "build": "prisma generate && next build && node scripts/prepare-standalone.mjs",
+    "build": "prisma generate && next build && next build --webpack && node scripts/prepare-standalone.mjs",
     "start": "node --env-file-if-exists=.env server.js",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
