@@ -32,6 +32,9 @@
   "overrides": {
     "@prisma/config": {
       "effect": "3.22.6"
+    },
+    "prisma@7.10.1": {
+      "mysql2": "3.26.1"
     }
   }
 }
