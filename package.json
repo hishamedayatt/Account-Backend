@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "next dev --port 3001",
     "build": "next build",
-    "start": "node --env-file-if-exists=.env node_modules/next/dist/bin/next start",
+    "postbuild": "node scripts/prepare-standalone.mjs",
+    "start": "node --env-file-if-exists=.env .next/standalone/server.js",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "node --env-file-if-exists=.env prisma/seed.js",

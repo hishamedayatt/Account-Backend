@@ -3,6 +3,7 @@ import { sessionSecret } from './src/lib/auth/productionConfig.mjs';
 
 /** @type {import('next').NextConfig} */
 const config = {
+  output: 'standalone',
   agentRules: false,
   turbopack: {
     root: import.meta.dirname,
