@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  const { user, status } = await currentSession(token);
+  const { user, status } = await currentSession(token, { allowPasswordChange: true });
   if (!user) {
     return NextResponse.json({ authenticated: false }, { status });
   }

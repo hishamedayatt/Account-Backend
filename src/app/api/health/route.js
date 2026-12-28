@@ -7,7 +7,7 @@ export async function GET() {
   try {
     // Read the required tables, including on a freshly migrated empty database.
     await Promise.all([
-      prisma.user.findFirst({ select: { id: true, active: true, role: true } }),
+      prisma.user.findFirst({ select: { id: true, active: true, role: true, mustChangePassword: true, passwordVersion: true } }),
       prisma.accountsDocument.findFirst({ select: { docId: true, collection: true } }),
       prisma.procurementProject.findFirst({ select: { id: true } }),
       prisma.purchaseOrder.findFirst({ select: { id: true } }),

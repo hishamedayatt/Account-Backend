@@ -41,6 +41,13 @@ export const loginBody = z.object({
 const role = z.string().trim().toLowerCase().pipe(z.enum([...VALID_ROLES]));
 const procurementAccess = z.enum(['all', 'selected', 'none']);
 const newPassword = z.string().min(1).refine(value => Buffer.byteLength(value) <= 72, 'Password must be at most 72 bytes.');
+export const changePasswordBody = z.strictObject({
+  currentPassword: newPassword,
+  newPassword: newPassword.refine(value => [...value].length >= 12 && value.trim().length > 0, 'Choose at least 12 characters.'),
+  confirmPassword: z.string(),
+}).refine(data => data.newPassword === data.confirmPassword, 'Passwords do not match.')
+  .refine(data => data.currentPassword !== data.newPassword, 'Choose a different password.');
+
 const userFields = z.strictObject({
   name: requiredText,
   department: requiredText,

@@ -16,7 +16,8 @@ model User {
   module                String?
   procurementProjectIds String[] @default([])
   procurementAccess     String   @default("all")
-  mustChangePassword    Boolean  @default(false)
+  mustChangePassword    Boolean  @default(true)
+  passwordVersion       Int      @default(0)
   active                Boolean  @default(true)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt

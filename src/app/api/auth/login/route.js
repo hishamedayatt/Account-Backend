@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { AuthError, authenticateEmployee } from '@/lib/auth/localAuth';
-import { homePathForRole } from '@/lib/auth/rbac';
-import { SESSION_COOKIE, signSessionToken } from '@/lib/auth/session';
+import { sessionResponse } from '@/lib/auth/sessionResponse';
 import { loginBody } from '@/lib/requestValidation';
 
 export const dynamic = 'force-dynamic';
@@ -23,25 +22,7 @@ export async function POST(request) {
     const { username, password } = body.data;
     const forwarded = request.headers.get('x-forwarded-for');
     const clientIp = forwarded ? forwarded.split(',')[0].trim() : (request.headers.get('x-real-ip')?.trim() || '');
-    const user = await authenticateEmployee(username, password, clientIp);
-    const token = await signSessionToken(user);
-    const redirectTo = homePathForRole(user.role);
-
-    const response = NextResponse.json({
-      ok: true,
-      user,
-      redirectTo,
-    });
-
-    response.cookies.set(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 60 * 60 * 12,
-    });
-
-    return response;
+    return await sessionResponse(await authenticateEmployee(username, password, clientIp));
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.statusCode });

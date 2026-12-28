@@ -16,6 +16,7 @@ const userSelect = {
   procurementProjectIds: true,
   procurementAccess: true,
   active: true,
+  mustChangePassword: true,
   createdAt: true,
   updatedAt: true,
 };

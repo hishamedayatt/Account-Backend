@@ -3,12 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "engines": {
-    "node": "^22.12.0 || >=24.0.0"
+    "node": "24.x"
   },
   "scripts": {
     "dev": "next dev --port 3001",
-    "build": "prisma generate && next build && next build --webpack && node scripts/prepare-standalone.mjs",
-    "start": "node --env-file-if-exists=.env server.js",
+    "build": "prisma generate && next build --webpack && node scripts/prepare-standalone.mjs",
+    "start": "node --env-file-if-exists=.env .next/standalone/server.js",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "node --env-file-if-exists=.env prisma/seed.js",

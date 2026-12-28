@@ -17,6 +17,7 @@ const userSelect = {
   procurementProjectIds: true,
   procurementAccess: true,
   active: true,
+  mustChangePassword: true,
   createdAt: true,
   updatedAt: true,
 };
@@ -63,7 +64,14 @@ export async function PATCH(request, { params }) {
     } else if (procurementProjectIds !== undefined && procurementAccess === undefined && data.role !== 'superuser') {
       data.procurementAccess = data.procurementProjectIds.length ? 'selected' : 'all';
     }
-    if (password !== undefined) data.passwordHash = await bcrypt.hash(password, 10);
+    if (password !== undefined) {
+      if (id.data === access.user.uid) {
+        return NextResponse.json({ error: 'Use Change Password to update your own password.' }, { status: 403 });
+      }
+      data.passwordHash = await bcrypt.hash(password, 10);
+      data.mustChangePassword = true;
+      data.passwordVersion = { increment: 1 };
+    }
 
     const user = await prisma.user.update({
       where,

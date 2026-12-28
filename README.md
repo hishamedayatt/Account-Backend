@@ -14,6 +14,12 @@ npm.cmd run dev
 
 The backend runs on port 3001 in development. Check `http://localhost:3001/api/health`.
 
+## Password changes
+
+Apply migration `0007_password_sessions` with `npm run db:deploy` on the intended database before starting this release. Deploy the matching portal with the backend. Existing accounts keep their current password-change flags.
+
+New accounts, including administrators, start with a temporary password. An administrator can issue a new temporary password to another user in User Management. Until the user changes it, the session can access the password form and sign out, and the API blocks module access. Changing or resetting a password invalidates earlier sessions. A successful self-service change issues a new session for the current browser.
+
 ## Deploy on Render
 
 Create a Web Service from the backend repository. Create or select PostgreSQL in the same region. Use the database's Internal Database URL.

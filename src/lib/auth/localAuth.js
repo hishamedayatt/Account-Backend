@@ -91,10 +91,14 @@ export async function authenticateEmployee(login, password, clientIp = '') {
   await prisma.loginAttempt.deleteMany({ where: { key: { in: keys.map((item) => item.key) } } }).catch(() => {});
 
   return {
-    uid: dbUser.id,
-    name: dbUser.name,
-    login: dbUser.email,
-    department: dbUser.department,
-    role: normalizeRole(dbUser.role, dbUser.module),
+    passwordVersion: dbUser.passwordVersion,
+    user: {
+      uid: dbUser.id,
+      name: dbUser.name,
+      login: dbUser.email,
+      department: dbUser.department,
+      role: normalizeRole(dbUser.role, dbUser.module),
+      mustChangePassword: dbUser.mustChangePassword,
+    },
   };
 }
