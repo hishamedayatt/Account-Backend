@@ -20,6 +20,12 @@ Apply migration `0007_password_sessions` with `npm run db:deploy` on the intende
 
 New accounts, including administrators, start with a temporary password. An administrator can issue a new temporary password to another user in User Management. Until the user changes it, the session can access the password form and sign out, and the API blocks module access. Changing or resetting a password invalidates earlier sessions. A successful self-service change issues a new session for the current browser.
 
+## Cloudflare Workers automatic configuration
+
+This repository uses the package name `account-backend` to match the existing Cloudflare Worker. When Wrangler generates the OpenNext configuration, it uses the package name for the `WORKER_SELF_REFERENCE` service. Keep both names aligned to avoid Cloudflare error 10143. If your build uses a separate Wrangler configuration, set both `name` and the self-reference service to `account-backend` there too.
+
+Review the configuration diff before uploading. Generated settings can enable the workers.dev URL, preview URLs and logs even if they were disabled in the dashboard.
+
 ## Deploy on Render
 
 Create a Web Service from the backend repository. Create or select PostgreSQL in the same region. Use the database's Internal Database URL.
