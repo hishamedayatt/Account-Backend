@@ -20,8 +20,12 @@ export async function POST(request) {
     }
 
     const { username, password } = body.data;
+    const expectedProxySecret = process.env.BACKEND_PROXY_SECRET?.trim();
+    const proxyTrusted = !expectedProxySecret || request.headers.get('x-washnah-proxy-secret') === expectedProxySecret;
     const forwarded = request.headers.get('x-forwarded-for');
-    const clientIp = forwarded ? forwarded.split(',')[0].trim() : (request.headers.get('x-real-ip')?.trim() || '');
+    const clientIp = proxyTrusted
+      ? (request.headers.get('x-washnah-client-ip')?.trim() || (forwarded ? forwarded.split(',')[0].trim() : (request.headers.get('x-real-ip')?.trim() || '')))
+      : '';
     return await sessionResponse(await authenticateEmployee(username, password, clientIp));
   } catch (error) {
     if (error instanceof AuthError) {
